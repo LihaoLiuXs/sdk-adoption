@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from archive import boundaries, contents
 from collect import normalized
+from public_sources import enrich
 
 
 def series(data, name, start, end):
@@ -92,8 +93,13 @@ def derive(root, m, month):
                     ]
                     pkg["published"] = min(dates) if dates else None
                 elif kind == "downloads":
+                    payload = json.loads(raw)
+                    if m["method"] == "monthly-evidence-v2" and not any(
+                        r["category"] == "without_mirrors" for r in payload["data"]
+                    ):
+                        raise ValueError("No qualifying source series")
                     pkg.update(
-                        series(json.loads(raw), name, start, end),
+                        series(payload, name, start, end),
                         evidence=ref,
                         fetched=r["fetched"],
                     )
@@ -222,9 +228,9 @@ def derive(root, m, month):
                 python=base["python"],
             )
         )
-    return dict(
+    result = dict(
         schema=1,
-        method="monthly-evidence-v1",
+        method=m["method"],
         month=month,
         start=start.isoformat(),
         end=end.isoformat(),
@@ -239,3 +245,6 @@ def derive(root, m, month):
         history=history,
         health=health,
     )
+    if m["method"] == "monthly-evidence-v2":
+        result.update(enrich(root, result))
+    return result

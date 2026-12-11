@@ -97,8 +97,15 @@ def render(d):
         )
         if sdk == "python":
             s.append(
-                f"<p>{len(observed)} of {len(packages)} distributions returned in-period rows. Dependencies, CI and repeat downloads are included.</p>"
+                f"<p>Download evidence for {len(observed)} of {len(packages)} distributions. Dependencies, CI and repeat downloads are included.</p>"
             )
+            if packages and all(pkg.get("change") is not None for pkg in packages):
+                change = sum(pkg["change"] for pkg in packages)
+                prior = volume - change
+                if prior > 0:
+                    s.append(
+                        f"<p><strong>{change / prior:+.1%}</strong> from the previous UTC month ({prior:,} downloads).</p>"
+                    )
         else:
             s.append(
                 "<p>Monthly activity requires an authorized export from the Maven publisher workspace.</p>"
@@ -117,6 +124,14 @@ def render(d):
     s.append(
         "</div><h2>Python downloads by distribution</h2><p>Largest observed counts, excluding known mirrors. Missing dates have unknown volume.</p>"
     )
+    if "version_downloads" in d:
+        s[-1] = (
+            "</div><h2>Python downloads by distribution</h2><p>PyPIStats counts qualifying downloads after excluding known mirrors. A day without a package row counts as zero in this source when the verified calendar covers the period.</p>"
+        )
+        complete = sum(p["coverage"] == "complete" for p in packages)
+        s.append(
+            f"<p>{complete} of {len(packages)} distributions have complete source coverage for the month.</p>"
+        )
     s.append(chart(packages))
     s.append(
         details(
@@ -143,6 +158,95 @@ def render(d):
             + "<p><small>¹ Change requires complete coverage in both months under the same method.</small></p>",
         )
     )
+    if "version_downloads" in d:
+        v = d["version_downloads"]
+        s.append("<h2>Downloads by SDK version</h2>")
+        if v["status"] == "available" and v["rows"]:
+            count = sum(r["downloads"] for r in v["rows"])
+            s.append(
+                f"<p>ClickPy recorded {count:,} download events across the listed distributions and versions. This series includes all installer categories in its replica. The PyPIStats chart above excludes known mirrors. The series overlap.</p>"
+            )
+            installers = Counter()
+            for row in v["rows"]:
+                installers.update(row["by_installer"])
+            s.append(
+                table(
+                    ["Reported installer", "Download events"],
+                    [
+                        [name or "Unspecified", count]
+                        for name, count in installers.most_common()
+                    ],
+                )
+            )
+            s.append(
+                details(
+                    "Distribution and version breakdown",
+                    table(
+                        ["Distribution", "Version", "Download events", "Active days"],
+                        [
+                            [
+                                r["distribution"],
+                                r["version"],
+                                r["downloads"],
+                                r["active_days"],
+                            ]
+                            for r in v["rows"]
+                        ],
+                    ),
+                )
+            )
+            s.append('<a href="versions.csv">Download version counts</a>')
+        else:
+            s.append(
+                f"<p>ClickPy version volume is unknown. Source status: {e(v['status'])}.</p>"
+            )
+        found = d["release_declarations"]
+        s.append("<h2>Published dependency declarations</h2>")
+        if found["status"] in {"available", "partial"}:
+            s.append(
+                f"<p>{len(found['rows'])} matching release requirements in the checked ClickPy metadata for this month. The search covers files uploaded to PyPI and excludes the verified SDK distributions. An optional extra can declare a dependency.</p>"
+            )
+            if found["rows"]:
+                s.append(
+                    table(
+                        ["Package", "Version", "Declares"],
+                        [
+                            [r["name"], r["version"], r["dependency"]]
+                            for r in found["rows"]
+                        ],
+                    )
+                )
+        else:
+            s.append(f"<p>Coverage unknown. Source status: {e(found['status'])}.</p>")
+        s.append(
+            details(
+                "Current public dependency graph",
+                "<p>deps.dev counts distinct published packages depending on a selected version as of collection. SDK siblings can be included. Versions overlap and a missing graph has unknown counts.</p>"
+                + table(
+                    [
+                        "Registry",
+                        "Package",
+                        "Version",
+                        "Direct packages",
+                        "Indirect packages",
+                        "Distinct packages",
+                        "Source status",
+                    ],
+                    [
+                        [
+                            r["system"],
+                            r["package"],
+                            r["version"],
+                            r.get("directDependentCount"),
+                            r.get("indirectDependentCount"),
+                            r.get("dependentCount"),
+                            r["status"],
+                        ]
+                        for r in d["package_dependents"]
+                    ],
+                ),
+            )
+        )
     for h in d["history"]:
         j = h["java"]
         s.append(
@@ -367,6 +471,14 @@ def write_report(root, d, m):
             ],
         ),
     )
+    if "version_downloads" in d:
+        atomic(
+            dest / "versions.csv",
+            csv_data(
+                d["version_downloads"]["rows"],
+                ["distribution", "version", "downloads", "active_days"],
+            ),
+        )
     atomic(dest / "index.html", render(d))
     save(folder / "latest.json", {"revision": key})
     months = sorted((root / "reports").glob("????-??/latest.json"), reverse=True)

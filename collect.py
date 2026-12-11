@@ -12,6 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from public_sources import public_evidence
 from archive import blob, contents, digest, now, read, save
 
 REPO = "salesforce/multicloud-py"
@@ -85,6 +86,13 @@ def fetch(root, requests, url, kind, subject, gh=False):
             else:
                 data = http(url)
             obj = json.loads(data)
+            if (
+                kind.startswith("clickpy_")
+                and isinstance(obj, dict)
+                and obj.get("exception")
+            ):
+                status, code = "incomplete_query", 200
+                break
             result = dict(
                 kind=kind,
                 subject=subject,
@@ -105,6 +113,10 @@ def fetch(root, requests, url, kind, subject, gh=False):
                 404: "not_found",
                 429: "rate_limited",
             }.get(code, "error")
+            if kind.startswith("clickpy_"):
+                # The replica can use a 5xx for deterministic query budget errors.
+                status = "query_failed"
+                break
             if code < 500:
                 break
         except (TimeoutError, URLError, OSError, subprocess.TimeoutExpired, ValueError):
@@ -162,7 +174,7 @@ def probe_repositories(root, requests, sdk, names):
             time.sleep(6.1)
 
 
-def acquire(root):
+def acquire(root, months):
     requests = []
 
     def get(url, kind, subject, gh=False):
@@ -197,6 +209,7 @@ def acquire(root):
                             names.add(name)
                     except (ValueError, KeyError, TypeError):
                         requests[-1] = {**requests[-1], "status": "schema_error"}
+    verified = {}
     throttled = False
     for name in sorted(names):
         meta = get(f"https://pypi.org/pypi/{name}/json", "metadata", name)
@@ -227,6 +240,7 @@ def acquire(root):
         if not valid:
             requests[-1] = {**requests[-1], "status": "unverified_package"}
             continue
+        verified[name] = meta["info"]["version"]
         url = f"https://pypistats.org/api/packages/{name}/overall?mirrors=false"
         if throttled:
             requests.append(
@@ -242,6 +256,7 @@ def acquire(root):
             get(url, "downloads", name)
             throttled = requests[-1]["status"] == "rate_limited"
             time.sleep(0.35)
+    public_evidence(get, verified, months)
     discovered = {"python": [], "java": []}
     for sdk, kind, query in queries():
         for page in range(1, 4):

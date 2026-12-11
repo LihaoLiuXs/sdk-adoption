@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import sys
 
 from archive import (
@@ -42,7 +43,9 @@ def manifest(root, requests):
         resolved.append(r)
     return dict(
         schema=1,
-        method="monthly-evidence-v1",
+        method="monthly-evidence-v2"
+        if any(r["kind"] == "pypistats_calendar" for r in requests)
+        else "monthly-evidence-v1",
         requests=resolved,
         imports=[read(p) for p in sorted((root / "imports").glob("*/*.json"))],
         history=[read(p) for p in sorted((root / "history").glob("*.json"))],
@@ -50,7 +53,10 @@ def manifest(root, requests):
 
 
 def report(root, m, month):
-    if m.get("schema") != 1 or m.get("method") != "monthly-evidence-v1":
+    if m.get("schema") != 1 or m.get("method") not in {
+        "monthly-evidence-v1",
+        "monthly-evidence-v2",
+    }:
         raise ValueError("Unsupported manifest schema or method")
     d = derive(root, m, month)
     before = derive(root, m, previous(boundaries(month)[0]))
@@ -63,6 +69,10 @@ def report(root, m, month):
 
 
 def schedule(root, dest, day, hour):
+    gh = shutil.which("gh")
+    search_path = "/usr/bin:/bin:/usr/sbin:/sbin"
+    if gh:
+        search_path = str(Path(gh).absolute().parent) + ":" + search_path
     spec = dict(
         Label="org.sdk-adoption.monthly",
         WorkingDirectory=str(BASE),
@@ -76,7 +86,7 @@ def schedule(root, dest, day, hour):
             "3",
         ],
         StartCalendarInterval=dict(Day=day, Hour=hour, Minute=0),
-        EnvironmentVariables={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+        EnvironmentVariables={"PATH": search_path},
         StandardOutPath=str(root / "monthly.log"),
         StandardErrorPath=str(root / "monthly-error.log"),
     )
@@ -135,7 +145,10 @@ def main():
                 raise ValueError("Choose a completed UTC month")
             current = root / "collection.json"
             if a.cmd == "run":
-                requests = acquire(root)
+                months = [a.month]
+                for _ in range(1, a.months):
+                    months.append(previous(boundaries(months[-1])[0]))
+                requests = acquire(root, months)
                 key = blob(root, encode(requests))
                 save(current, {"requests": key})
             else:
