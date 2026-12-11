@@ -1,0 +1,108 @@
+# SDK adoption
+
+A local command-line tool for investigating use of [MultiCloud-Py](https://github.com/salesforce/multicloud-py) and [MultiCloudJ](https://github.com/salesforce/multicloudj). It writes an offline HTML dashboard, per-distribution download and discovery CSVs, JSON metrics and a frozen input manifest. The source code is public. Each operator keeps their own evidence archive.
+
+## How to get the data
+
+| Question | Source and procedure | What the result establishes |
+| --- | --- | --- |
+| How often are the Python packages downloaded? | Read distribution names from the upstream package definitions. Verify the canonical GitHub link in PyPI metadata. Fetch the daily PyPIStats series for each distribution and select `without_mirrors`. | Download events by distribution and day. Shared dependencies, repeat installs, automated jobs and internal traffic can all contribute. A missing row has unknown volume. |
+| Where does the Java company dashboard come from? | An authorized namespace member opens Maven Central → Publisher Insights and selects the enrolled namespace. For company details, open its associated Scarf workspace → Companies, disable Sample Insights, filter **Artifact name starts with** `com.salesforce.multicloudj`, and record the interval, collection date and identity visibility. Use existing authorized exports. | Maven Central supplies distribution activity to Scarf through its native integration. Scarf estimates organizations and assigns stages. A shared network or cloud host can account for an attribution. A product license, a GitHub account or a personal Scarf account does not convey access to a publisher's workspace. |
+| Which repositories depend on an SDK? | Search public repository descriptions/READMEs and issue or PR discussions, then probe public candidate repositories for code and releases. Inspect a manifest or resolved lockfile at a commit and review repository ownership. | A verified declaration establishes code-level use at that revision. Release discussion, forks, tutorials and stars provide leads. Record the reason for accepting or rejecting each one. |
+| Who actually uses it in production? | Import an existing first-party confirmation with its scope, observation date, verification state and naming permissions. | The confirmation supports the use it describes. A historical observation needs fresh evidence to establish continued use. |
+| How many people use it? | Neither registry observes a unique human at runtime. Company matching can group several networks or attribute shared infrastructure. | The dashboard leaves the distinct-person and paying-client metrics unknown. |
+
+The Maven integration needs no SDK changes. Scarf groups native Maven sources by organization, connection type, location and user agent. Maven Central does not send raw download IPs to Scarf. Typical ingestion lag is about one week. Sonatype documents three months of basic insights for enrolled namespaces. Detailed identity visibility, export access and history depend on the publisher's plan. Confirm the current entitlement before requesting an export that may consume credits. [Publisher Insights](https://central.sonatype.org/publish/publish-portal-insights/) · [Scarf Maven integration](https://docs.scarf.sh/package-registry-integrations-maven-central/) · [Funnel stages](https://docs.scarf.sh/funnel-stages/) · [Export fields and duplicates](https://docs.scarf.sh/data-export/)
+
+PyPIStats refreshes daily and retains rolling data for 180 days. It exposes package totals without downloaded-version detail. The current release shown by PyPI metadata has its own publication date. The optional BigQuery command below can break downloads down by package version. [PyPI JSON metadata](https://docs.pypi.org/api/json/) · [PyPIStats API](https://pypistats.org/api/) · [PyPI download tables](https://docs.pypi.org/api/bigquery/)
+
+## Run it
+
+Requires Python 3.11 or later on macOS or Linux. Runtime dependencies are in the standard library. An authenticated GitHub CLI enables public code search. Without GitHub access, the seeded registry discovery still runs. No package archives are downloaded.
+
+```sh
+git clone https://github.com/LihaoLiuXs/sdk-adoption.git
+cd sdk-adoption
+python3 adoption.py run
+open ~/.local/share/sdk-adoption/index.html       # macOS
+```
+
+`run` selects the previous completed UTC calendar month. For a selected month or a bounded backfill:
+
+```sh
+python3 adoption.py run --month 2026-11
+python3 adoption.py run --month 2026-11 --months 3
+python3 -m unittest -v
+```
+
+The second command fetches each source once and evaluates November, October and September. A reported day must have an explicit source row. The tool suppresses a month-over-month change unless both months have complete coverage for that distribution under the same method. Separate distributions, including older package names, retain separate event counts. Sparse historical counts cannot reconstruct a missing day. Public discovery is a snapshot on the collection date, even when displayed alongside a backfilled month.
+
+Set `SDK_ADOPTION_DATA` or pass `--data /private/path` **before** the subcommand to choose a data directory outside the checkout. The HTML works directly from disk without external fonts, scripts or a web server. The period selector links to each month's latest revision.
+
+## Private imports and replay
+
+The [import reference](IMPORTS.md) documents the v1 fields. Keep original provider exports and contact details in your approved private store. Import a local CSV (header row) or JSON array. Scarf imports retain only evidence fields and a checksum of the original input. They never request an export or unlock an identity.
+
+```sh
+python3 adoption.py import scarf-events /private/path/events.csv
+python3 adoption.py import scarf-companies /private/path/workspace-rollup.csv
+python3 adoption.py import confirmations /private/path/confirmations.csv
+python3 adoption.py import reviews /private/path/reviews.csv
+python3 adoption.py import runtime /private/path/authorized-events.json
+python3 adoption.py import history /private/path/research-bundle.zip
+python3 adoption.py rebuild --month 2026-11
+```
+
+`rebuild` uses the last saved public collection and the current private imports. Its output path identifies the report revision. To verify an **existing** revision entirely offline, supply its directory:
+
+```sh
+archive_dir="${SDK_ADOPTION_DATA:-$HOME/.local/share/sdk-adoption}"
+revision=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision"])' "$archive_dir/reports/2026-11/latest.json")
+python3 adoption.py replay "$archive_dir/reports/2026-11/$revision"
+```
+
+A lock serializes local writers. Immutable, SHA-256-addressed raw evidence and an input manifest support replay. Atomic writes update each month's pointer after the report is complete. Different inputs create a different revision. Successful responses are reused within the UTC day. Repeating a run after interruption resumes using that cache. A failed volume refresh can surface the previous response as stale. Inspect `metrics.json → health` and per-package coverage alongside any headline number.
+
+The GitHub collector bounds requests to three pages per public repository or issue query, then checks code and up to five releases for at most six public repositories per SDK. Code searches inspect one page and flag truncation. Search ranking, tokenization, visibility and indexing limit coverage. Discovery date and evidence date have separate meanings. Reconciled reviews carry forward across monthly runs. [GitHub search limits](https://docs.github.com/en/rest/search/search)
+
+## Monthly schedule on macOS
+
+From the final checkout, generate a LaunchAgent. It uses the current interpreter, source directory and private archive by absolute path. Default is day 10 at 09:00 in the **Mac's local timezone**. A Mac set to America/New_York follows Eastern daylight-saving changes. The report always measures UTC. Override with `schedule --day 12 --hour 8` if needed. The agent revisits the last three completed months. Installation is local and optional.
+
+```sh
+agent="$HOME/Library/LaunchAgents/org.sdk-adoption.monthly.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+python3 adoption.py schedule "$agent"
+plutil -lint "$agent"
+launchctl bootstrap "gui/$(id -u)" "$agent"
+launchctl print "gui/$(id -u)/org.sdk-adoption.monthly"
+```
+
+The agent captures the executable search path and uses the local GitHub credential store. It does not load shell startup files. To remove it, run `launchctl bootout "gui/$(id -u)/org.sdk-adoption.monthly"` and remove the generated plist. Regenerate the file if you move the checkout or interpreter. A sleeping Mac runs the job upon wake. A powered-off Mac can miss it. Run the manual backfill after a missed interval. See [Apple's scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html).
+
+See `monthly.log` and `monthly-error.log` in the data directory. Exit 0 means a report was produced with some available public evidence or an offline operation completed. Individual sources may still have failed. Exit 2 on collection with no successful public requests, or invalid CLI arguments. Other nonzero exits indicate a lock, import or local execution error.
+
+## Optional historical query
+
+For deeper history and package-version counts, use an **already authorized** BigQuery project and an explicit maximum scan budget. This command requires Google's `bq` CLI and defaults to a dry run. Adding `--execute` authorizes the bounded query and writes JSON to stdout. It uses the package list validated in the selected report. This counts all file-download events with its own methodology, including mirror traffic. Keep its results as a separate series.
+
+```sh
+python3 query_downloads.py "$archive_dir/reports/2026-11/$revision/metrics.json" \
+  --billing-project YOUR_APPROVED_PROJECT --max-bytes 1000000000
+```
+
+## Back up and recover
+
+Choose an access-controlled destination. Back up the whole archive between runs, along with the tool revision used to produce it. Preserve provider originals separately. Set the retention period to match your permission to keep the underlying evidence. This tool retains existing revisions until the operator removes them. Avoid committing evidence or hosting the private dashboard on Pages.
+
+```sh
+umask 077
+tar -C "$archive_dir" -czf /private/backup/sdk-adoption.tar.gz .
+mkdir -m 700 /private/restore/sdk-adoption
+tar -C /private/restore/sdk-adoption -xzf /private/backup/sdk-adoption.tar.gz
+python3 adoption.py --data /private/restore/sdk-adoption replay "/private/restore/sdk-adoption/reports/2026-11/$revision"
+```
+
+If further Python evidence is needed, first seek existing voluntary organizational confirmations. A future, separately reviewed SDK release could optionally emit a low-frequency successful-operation signal after explicit opt-in, honor `DO_NOT_TRACK` and `SCARF_NO_ANALYTICS`, and isolate short, bounded delivery from the caller. A project-operated receiver would require consent, retention, hosting and operations. Scarf offers an event receiver and plan-dependent network attribution. Both observe only participating versions. Anonymous events alone cannot identify an organization or reconstruct earlier usage. [Scarf capabilities](https://docs.scarf.sh/sdk-capability-map/) · [Company matching](https://docs.scarf.sh/company-matching/)
+
+MIT licensed. Independent reporting utility.

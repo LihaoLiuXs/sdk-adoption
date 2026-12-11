@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+*.csv
+*.json
+*.jsonl
+*.zip
+*.png
+*.html
+*.plist
+*.log
+data/
+private/
+reports/
+raw/
+.cache/
