@@ -174,12 +174,7 @@ def probe_repositories(root, requests, sdk, names):
             time.sleep(6.1)
 
 
-def acquire(root, months):
-    requests = []
-
-    def get(url, kind, subject, gh=False):
-        return fetch(root, requests, url, kind, subject, gh)
-
+def package_candidates(get, requests):
     names = {"multicloud-py-" + s for s in SEED}
     tree = get(
         f"https://api.github.com/repos/{REPO}/git/trees/main?recursive=1",
@@ -188,6 +183,8 @@ def acquire(root, months):
         True,
     )
     if isinstance(tree, dict):
+        if tree.get("truncated"):
+            requests[-1] = {**requests[-1], "status": "partial"}
         sha = tree.get("sha", "")
         for row in tree.get("tree", []):
             path = row["path"]
@@ -209,6 +206,16 @@ def acquire(root, months):
                             names.add(name)
                     except (ValueError, KeyError, TypeError):
                         requests[-1] = {**requests[-1], "status": "schema_error"}
+    return names
+
+
+def acquire(root, months):
+    requests = []
+
+    def get(url, kind, subject, gh=False):
+        return fetch(root, requests, url, kind, subject, gh)
+
+    names = package_candidates(get, requests)
     verified = {}
     throttled = False
     for name in sorted(names):

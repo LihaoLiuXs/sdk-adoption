@@ -39,6 +39,48 @@ The second command fetches each source once and evaluates November, October and 
 
 Set `SDK_ADOPTION_DATA` or pass `--data /private/path` **before** the subcommand to choose a data directory outside the checkout. The HTML works directly from disk without external fonts, scripts or a web server. The period selector links to each month's latest revision.
 
+## Current MultiCloud-Py evidence
+
+Run `python3 adoption.py current` for a live view. The collector checks the verified
+distribution family on PyPI, searches public GitHub code for its names and service
+imports, searches selected public issues, and queries downstream PyPI release
+requirements for the 90 UTC calendar dates ending today. The final day ends at
+the start of collection. Allow several minutes for GitHub's code-search quota.
+The command prints the private HTML report path. Its report JSON contains the
+results and its linked snapshot preserves the queries, returned public file links,
+blob IDs and acquisition receipts. A query error or truncation marks the report
+incomplete and returns exit code 2. Public indexes have incomplete coverage.
+
+Search matches enter a review queue. Record verified public sources in a JSON
+object at `current/ledger.json` under the private data directory, or supply
+`--ledger PATH`. The `evidence` array contains one object per supporting source.
+Use these fields:
+
+| Field | Content |
+| --- | --- |
+| organization, domain, relationship | Reviewed organization name, canonical domain, and `internal` or `external` relationship to Salesforce |
+| package, kind | Verified distribution and one of `manifest`, `application_import`, `release_notice`, `workload_statement` |
+| evidence_url, ownership_url | HTTPS links to the evidence and proof of organizational ownership. Pin code to the source revision. |
+| activity_date, observed_date | UTC calendar date of the relevant release, dependency change or workload, and the date the evidence was checked |
+| claim, reviewer | Specific fact the source establishes and the reviewer who verified it |
+
+Date an integration by a dependency change or a dated release whose revision
+contains it. Verify the environment, author affiliation and date before accepting
+a workload statement. Classify a vendor inventory as release inclusion. Store
+personal projects, catalogs and leads in the optional `candidate_reviews` array
+with `subject`, `url`, `finding`, `observed_date` and `reviewer`. Published notices
+and engineering accounts discovered outside the automated indexes enter through
+these reviewed inputs. Data collection does not contact adopters.
+
+The dashboard groups accepted records by canonical domain, showing the strongest
+claim within the window. No accepted records means zero publicly verified by this
+ledger. Private usage and individual users remain unknown. Existing private
+monthly confirmations remain in the monthly reports.
+
+Rebuild a current report offline with `python3 adoption.py current --snapshot PATH
+--ledger PATH` using the saved snapshot and the corresponding ledger. The current
+command can run manually or on a scheduler independently of completed-month reports.
+
 ## Private imports and replay
 
 The [import reference](IMPORTS.md) documents the v1 fields. Keep original provider exports and contact details in your approved private store. Import a local CSV (header row) or JSON array. Scarf imports retain only evidence fields and a checksum of the original input. They never request an export or unlock an identity.

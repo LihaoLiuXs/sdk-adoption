@@ -24,6 +24,7 @@ from archive import (
     save,
 )
 from collect import acquire
+from current_report import command as current_report
 from dashboard import write_report
 from imports import KINDS, historical, import_file
 from metrics import derive
@@ -99,6 +100,9 @@ def main():
         "--data", type=Path, default=Path(os.getenv("SDK_ADOPTION_DATA", DEFAULT))
     )
     sub = p.add_subparsers(dest="cmd", required=True)
+    current = sub.add_parser("current", help="Report current MultiCloud-Py adoption evidence")
+    current.add_argument("--snapshot", type=Path, help="Use a saved current snapshot offline")
+    current.add_argument("--ledger", type=Path, help="Use a reviewed public evidence ledger (JSON)")
     run = sub.add_parser(
         "run", help="Collect public evidence and produce completed UTC months"
     )
@@ -124,7 +128,11 @@ def main():
     a = p.parse_args()
     root = a.data.expanduser().resolve()
     with locked(root):
-        if a.cmd == "import":
+        if a.cmd == "current":
+            dest = current_report(root, a.snapshot, a.ledger)
+            print(dest / "index.html")
+            return 2 if read(dest / "report.json")["incomplete"] else 0
+        elif a.cmd == "import":
             if a.kind == "history":
                 historical(root, a.path)
             else:
